@@ -2611,7 +2611,11 @@ function optimizeShipment({remaining,dims,height,balanced,automatic,byVolume,man
     if((automatic&&compact.minimum.length>1)||byVolume){
         const global=searchShipmentLayouts(items,dims,height,compact,false,compareBase,byVolume,
             fraction=>report(45+25*fraction,'Ricerca delle disposizioni per la spedizione…'));
-        compact=rankShipmentChoices([compact.minimum,compact.fewer,compact.alternate,compact.fewest,...global].filter(Boolean),compare,byVolume);
+        const candidates=[compact.minimum,compact.fewer,compact.alternate,compact.fewest,...global].filter(Boolean);
+        if(byVolume){
+            candidates.push(...candidates.flatMap(plan=>mergePalletPairs(plan,dims,height)));
+        }
+        compact=rankShipmentChoices(candidates,compare,byVolume);
         heavy=hasHeavyUpperBoxes(compact.minimum)||Boolean(compact.fewer&&hasHeavyUpperBoxes(compact.fewer));
     }
     report(70,'Verifica della distribuzione dei pesi…');
@@ -2754,6 +2758,49 @@ function compareVolumeShipments(a,b){
     return Math.round((shipmentVolume(a)-shipmentVolume(b))*1e6)||
         a.length-b.length||Number(hasHeavyUpperBoxes(a))-Number(hasHeavyUpperBoxes(b))||
         compareLayerShape(a,b)||compareGlobalShipments(a,b);
+}
+function mergePalletPairs(plan,dims,height){
+    const candidates=[];
+    for(const [index,first] of plan.entries()){
+        for(const [offset,second] of plan.slice(index+1).entries()){
+            const mergedHeight=Math.max(first.height,second.height);
+            const mergedWeight=first.weight+second.weight-tare;
+            if(mergedHeight>height||mergedWeight>weightLimit)continue;
+            const sources=[first,second];
+            // Preserve support and clearance by keeping each load within its original footprint.
+            if(sources.some(p=>p.boxes.some(b=>b.x<0||b.y<0||b.x+b.l>p.l||b.y+b.p>p.p)))continue;
+            for(const dim of dims){
+                if(dim[0]*dim[1]*mergedHeight>1e6*shipmentVolume(sources)+1e-6)continue;
+                const merged=emptyPallet(dim);
+                const boxes=sources.map(p=>[p.boxes,p.boxes.map(b=>({
+                    ...b,x:p.p-b.y-b.p,y:b.x,l:b.p,p:b.l
+                }))]);
+                for(const [rotateFirst,a] of boxes[0].entries()){
+                    const firstWidth=rotateFirst?first.p:first.l;
+                    const firstDepth=rotateFirst?first.l:first.p;
+                    for(const [rotateSecond,b] of boxes[1].entries()){
+                        const secondWidth=rotateSecond?second.p:second.l;
+                        const secondDepth=rotateSecond?second.l:second.p;
+                        const sideBySide=firstWidth+secondWidth<=merged.l&&Math.max(firstDepth,secondDepth)<=merged.p;
+                        const endToEnd=Math.max(firstWidth,secondWidth)<=merged.l&&firstDepth+secondDepth<=merged.p;
+                        if(!sideBySide&&!endToEnd)continue;
+                        merged.boxes=a.map(box=>({...box}));
+                        for(const box of b){
+                            if(!canUseLayer(merged,box,box.z))break;
+                            merged.boxes.push({...box,x:box.x+(sideBySide?firstWidth:0),y:box.y+(sideBySide?0:firstDepth)});
+                        }
+                        if(merged.boxes.length!==a.length+b.length)continue;
+                        merged.height=mergedHeight;
+                        merged.weight=mergedWeight;
+                        merged.volume=first.volume+second.volume;
+                        centerLoad(merged);
+                        candidates.push(plan.flatMap((p,i)=>i===index?[{...merged}]:i===index+1+offset?[]:[p]));
+                    }
+                }
+            }
+        }
+    }
+    return candidates;
 }
 // Explore complete shipments while retaining several ways to allocate the remaining cartons.
 function searchShipmentLayouts(items,dims,height,reference,keepHeavyLow,compare,byVolume,report){
@@ -5042,7 +5089,7 @@ if ('serviceWorker' in navigator && window.isSecureContext) {
 </dialog>
 <script>
 (() => {
-    const PIN_AVVIO = '070375'; // Cambia solo le cifre tra gli apici.
+    const PIN_AVVIO = '674291'; // Cambia solo le cifre tra gli apici.
     const dialog = document.getElementById('startupPin');
     const form = document.getElementById('startupPinForm');
     const input = document.getElementById('startupPinInput');
