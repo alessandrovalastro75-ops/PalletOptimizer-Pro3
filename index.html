@@ -162,11 +162,7 @@ html,body{background:#fff}
 </style><style>
 .shipment-volume{margin:10px 0 0;padding-top:7px;border-top:1px solid #435979;display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px}
 .shipment-volume strong{color:#ffd27b}
-</style><link rel="manifest" href="./manifest.webmanifest">
-<link rel="icon" href="./icon-192.png" type="image/png">
-<link rel="apple-touch-icon" href="./icon-192.png">
-<meta name="theme-color" content="#0a1628">
-<style data-relief-theme>
+</style><style data-relief-theme>
 @media screen {
     :root {
         --surface: #edf2f8;
@@ -490,6 +486,7 @@ const englishLabels={
     "Limite altezza":"Height limit",
     "Peso lordo":"Gross weight",
     "Peso volumetrico":"Volumetric weight",
+    "Massimo due colli carrelli impilati sopra un collo più leggero.":"At most two trolley cartons may be stacked above a lighter carton.",
     "Colli pesanti in basso a parità di ingombro e altezza.":"Heavier cartons below with the same footprint and height.",
     "Nessun collo più pesante direttamente sopra un collo più leggero.":"No heavier carton rests directly on a lighter carton.",
     "Richiede conferma per i colli più pesanti sopra.":"Confirmation required for heavier cartons on top.",
@@ -850,7 +847,10 @@ const appPrompt=(message,value)=>window.prompt(translateApp(message),value);
 .warehouse-approval-warning{display:block;font-weight:750;border-inline-start:4px solid #ffba09;padding:6px 10px}
 #warehouseApproval label,#warehouseApprover{display:block;width:100%}
 #warehouseApprover{margin-top:6px;padding:8px;border-radius:6px;background:#fff;color:#142036}
-</style></head><body class="pin-locked">
+</style><link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" href="./icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="./icon-192.png">
+</head><body class="pin-locked">
 <header class="top"><div class="brand"><svg width="52" height="52" viewBox="0 0 48 48" aria-hidden="true"><path fill="#ffba09" d="M24 1 46 12 24 23 2 12Zm-22 15 20 10v21L2 36Zm44 0v20L26 47V26Z"/><path fill="#121a27" d="m10 20 5 2v16l-5-3Z"/></svg><div><h1>PalletOptimizer <b>PRO</b></h1><p>Pallettizzazione intelligente &amp; bilanciamento carichi</p></div></div><nav><button class="gold" onclick="downloadApp()">↗ Condividi App</button><button onclick="printOrder()">▤ Stampa report</button><button type="button" onclick="emailShipmentReport()">Invia report al magazzino</button><button type="button" onclick="openCarrierReport()">Invia report al corriere</button><label class="theme-choice" for="themeChoice">Grafica<select id="themeChoice"><option value="relief">In rilievo</option><option value="previous">Classica</option></select></label></nav><div class="app-language" role="group" aria-label="Lingua / Language"><button type="button" data-app-language="it" aria-pressed="true">IT</button><button type="button" data-app-language="en" aria-pressed="false">EN</button></div></header>
 <main class="dashboard">
 <section class="commessa panel"><div><h2>▤ &nbsp; Dati Commessa</h2><p>Intestazione Spedizione</p></div><label>Cliente<input id="orderClient" autocomplete="off" placeholder="Inserisci ragione sociale o cliente..."></label><label>Ordine<input id="orderNumber" autocomplete="off" placeholder="Es. ORD-2026-014B"></label></section>
@@ -1506,13 +1506,7 @@ const appPrompt=(message,value)=>window.prompt(translateApp(message),value);
         }
 
         function downloadApp(){
-            if(location.protocol==='https:'){
-                if(navigator.share)navigator.share({title:document.title,url:location.href}).catch(()=>{});
-                else if(navigator.clipboard)navigator.clipboard.writeText(location.href)
-                    .then(()=>appAlert('Link dell’app copiato.')).catch(()=>appPrompt('Copia il link dell’app',location.href));
-                else appPrompt('Copia il link dell’app',location.href);
-                return;
-            }
+            if(location.protocol==='https:' && navigator.share){navigator.share({title:document.title,url:location.href}).catch(()=>{});return;}
             fetch(location.href).then(r=>r.blob()).then(blob=>{
                 const link=document.createElement('a'); link.href=URL.createObjectURL(blob);
                 link.download='PalletOptimizer_Pro_Spedizioni.html';link.click();
@@ -1578,24 +1572,18 @@ function continuousSupports(supports){
 function pinwheelOpenings(supports){
     const openings=[];
     const epsilon=1e-8;
-    const has=(x,y,l,p)=>supports.some(box=>Math.abs(box.x-x)<epsilon&&Math.abs(box.y-y)<epsilon&&
-        Math.abs(box.l-l)<epsilon&&Math.abs(box.p-p)<epsilon);
-    for(const {x,y,l,p} of supports){
+    const has=(x,y,l,p,top)=>supports.some(box=>Math.abs(box.x-x)<epsilon&&Math.abs(box.y-y)<epsilon&&
+        Math.abs(box.l-l)<epsilon&&Math.abs(box.p-p)<epsilon&&Math.abs(box.z+box.h-top)<epsilon);
+    for(const {x,y,z,l,p,h} of supports){
         if(l<=p)continue;
-        if(has(x+l,y,p,l)&&has(x+p,y+l,l,p)&&has(x,y+p,p,l))
+        const top=z+h;
+        if(has(x+l,y,p,l,top)&&has(x+p,y+l,l,p,top)&&has(x,y+p,p,l,top))
             openings.push({x:x+p,y:y+p,l:l-p,p:l-p});
     }
     return openings;
 }
 function bridgesOpening(spot,covered,openings){
-    const area=spot.l*spot.p, eps=1e-8;
-    if(covered<=area/2)return false;
-    return openings.some(hole=>{
-        const opening=overlapArea(spot,hole);
-        if(opening<=eps||covered+opening+eps<area)return false;
-        return (spot.x<hole.x-eps&&spot.x+spot.l>hole.x+hole.l+eps)||
-            (spot.y<hole.y-eps&&spot.y+spot.p>hole.y+hole.p+eps);
-    });
+    return openings.some(hole=>covered+overlapArea(spot,hole)+1e-8>=spot.l*spot.p);
 }
 function sharedEdge(a,b){
     if(!touchesSide(a,b))return 0;
@@ -1606,8 +1594,12 @@ function sharedEdge(a,b){
 function boxFormat(box){
     return box.format ?? [Math.min(box.l,box.p),Math.max(box.l,box.p),box.h].join('×');
 }
+function horizontalLayerLevels(boxes,articleId){
+    return new Set(boxes.filter(box=>box.id===articleId&&!box.smallFace).map(box=>box.z));
+}
 function canUseLayer(p,box,z){
-    const levels=new Set(p.boxes.filter(other=>other.kind===box.kind).map(other=>other.z));
+    if(box.smallFace)return true;
+    const levels=horizontalLayerLevels(p.boxes,box.id);
     return levels.has(z)||levels.size<box.maxLayers;
 }
 function upperPosition(p,b,height,preferHigher=false,target=null,compact=false){
@@ -1654,9 +1646,11 @@ function upperPosition(p,b,height,preferHigher=false,target=null,compact=false){
             };
             const xs=new Set([...contactFaces.flatMap(box=>anchors(box,'x','l',l)), ...occupied.flatMap(box=>[box.x-l,box.x+box.l,box.x,box.x+box.l-l])]);
             const ys=new Set([...contactFaces.flatMap(box=>anchors(box,'y','p',d)), ...occupied.flatMap(box=>[box.y-d,box.y+box.p,box.y,box.y+box.p-d])]);
-            if(compact)for(const hole of openings){
-                xs.add(hole.x+(hole.l-l)/2);
-                ys.add(hole.y+(hole.p-d)/2);
+            for(const hole of openings){
+                if(compact||(l<=hole.l&&d<=hole.p)){
+                    xs.add(hole.x+(hole.l-l)/2);
+                    ys.add(hole.y+(hole.p-d)/2);
+                }
             }
             const xOrder=p.compactKind!==undefined && boxFormat(b)!==p.compactKind
                 ? [...xs].sort((a,b)=>b-a) : xs;
@@ -2002,21 +1996,21 @@ function mixedOrientationCandidates(dim,items,height){
                         add(side,sideRows,w,d,h,normal*u,true);
                         const pallet=emptyPallet(dim);
                         const remaining=[];
-                        const levelsByKind=new Map();
+                        const levelsByArticle=new Map();
                         for(const item of items){
                             let best=null;
-                            if(!levelsByKind.has(item.kind))levelsByKind.set(item.kind,new Set());
-                            const levels=levelsByKind.get(item.kind);
+                            if(!levelsByArticle.has(item.id))levelsByArticle.set(item.id,new Set());
+                            const levels=levelsByArticle.get(item.id);
                             if(pallet.weight+item.weight<=weightLimit){
                                 for(const column of columns){
                                     if(column.smallFace&&column.z>=shortSideColumnLimit*column.h)continue;
-                                    if(base+column.z+column.h>height||(levels.size>=item.maxLayers&&!levels.has(column.z)))continue;
+                                    if(base+column.z+column.h>height||(!column.smallFace&&levels.size>=item.maxLayers&&!levels.has(column.z)))continue;
                                     if(!best||column.z+column.h<best.z+best.h||
                                         (column.z+column.h===best.z+best.h&&column.z<best.z))best=column;
                                 }
                             }
                             if(!best){remaining.push(item);continue;}
-                            levels.add(best.z);
+                            if(!best.smallFace)levels.add(best.z);
                             pallet.boxes.push({...item,...best});
                             pallet.weight+=item.weight;
                             pallet.volume+=item.l*item.p*item.h;
@@ -2194,7 +2188,7 @@ function palletCandidates(dim, items, height, allowSmallFace=false, allowFlatBas
         const completed=candidates.map(candidate=>repackTopLayer(candidate,height)).filter(Boolean);
         candidates.push(...completed);
     }
-    return candidates;
+    return candidates.filter(({p})=>!invalidTrolleyStack(p.boxes));
 }
 function repackTopLayer(candidate,height){
     const {p,remaining}=candidate;
@@ -2370,13 +2364,16 @@ function planOrder(items,dims,height,allowFlatBase=false){
             separated.reduce((sum,p)=>sum+articleMix(p),0)<plan.reduce((sum,p)=>sum+articleMix(p),0))plan=separated;
     }
     const originals=new Map(items.map(box=>[box.kind,box]));
-    if(plan)for(const pallet of plan){
+    if(plan)for(const [index,pallet] of plan.entries()){
+        const before=structuredClone(pallet);
         if(allowFlatBase){
             lowerTopBoxes(pallet);
             compactUpperLayers(pallet,height);
         }
         improveWrapFit(pallet,originals,height,allowFlatBase);
-        centerLoad(pallet);
+        const invalid=invalidTrolleyStack(pallet.boxes);
+        if(invalid)plan[index]=before;
+        centerLoad(plan[index]);
     }
     return plan;
 }
@@ -2521,6 +2518,22 @@ function isLighterSupport(box,support){
 function heavyUpperBoxes(pallet){
     return pallet.boxes.filter(box=>box.z>0&&pallet.boxes.some(support=>isLighterSupport(box,support)));
 }
+const trolleyStackMessage='Massimo due colli carrelli impilati sopra un collo più leggero.';
+function invalidTrolleyStack(boxes){
+    const isTrolley=box=>/^TR003(?:\s*-\s*TR004)?$|^TR004$/i.test(String(box.id).trim());
+    const touchesBelow=(upper,lower)=>Math.abs(lower.z+lower.h-upper.z)<1e-8&&overlapArea(upper,lower)>1e-8;
+    const trolleys=boxes.filter(box=>box.z>0&&isTrolley(box)).sort((a,b)=>a.z-b.z);
+    const stackDepth=new Map();
+    for(const box of trolleys){
+        let depth=boxes.some(support=>isLighterSupport(box,support))?1:0;
+        for(const [lower,count] of stackDepth){
+            if(count&&touchesBelow(box,lower))depth=Math.max(depth,count+1);
+        }
+        if(depth>2)return true;
+        stackDepth.set(box,depth);
+    }
+    return false;
+}
 function stackedHeavyPairs(pallet){
     const heavyKinds=new Set(heavyUpperBoxes(pallet).map(box=>box.kind));
     if(!heavyKinds.size)return 0;
@@ -2550,7 +2563,15 @@ function buildPlan(items,dims,height,allowSmallFace,allowFlatBase,layered=false,
             Number(Boolean(b.p.flatBase))-Number(Boolean(a.p.flatBase))||a.p.height-b.p.height||(b.firstUpperLayerFill??0)-(a.firstUpperLayerFill??0)||a.uneven-b.uneven);
         if(!candidates.length)return null;
         const {p,remaining}=candidates[0];
-        if(!keepHeavyLow)fillExposedTop(p,height);
+        if(!keepHeavyLow){
+            const before=p.boxes.map(box=>({...box}));
+            const beforeHeight=p.height;
+            fillExposedTop(p,height);
+            if(invalidTrolleyStack(p.boxes)){
+                p.boxes=before;
+                p.height=beforeHeight;
+            }
+        }
         out.push(p);pending.length=0;
         pending.push(...remaining);
         if(layered)pending.sort((a,b)=>b.l*b.p-a.l*a.p||b.weight-a.weight||b.h-a.h);
@@ -2648,13 +2669,21 @@ function optimizeShipment({remaining,dims,height,balanced,automatic,byVolume,man
         if(better.length&&!alreadyShown.includes(better[0]))compact.lessSlender=better[0];
     }
     if(compact.minimum.length>1){
+        const seeds=[compact.minimum,compact.fewest,lower?.minimum,lower?.fewest];
+        const consolidated=[...new Set(seeds.filter(Boolean))]
+            .flatMap(plan=>consolidateOnExistingSupports(plan,height));
+        if(consolidated.length){
+            const ranked=rankShipmentChoices([...Object.values(compact).filter(Array.isArray),...consolidated],compare,byVolume);
+            compact={...ranked,lessSlender:compact.lessSlender};
+        }
         for(const dim of dims)if(!singleFormatPlans.has(dim))findPlan([dim]);
         const alternatives=[compact.fewer,compact.alternate,compact.lessSlender,shorter,
-            lower?.minimum,lower?.fewer,lower?.alternate,compact.fewest,...singleFormatPlans.values()];
+            lower?.minimum,lower?.fewer,lower?.alternate,lower?.fewest,compact.fewest,...consolidated,...singleFormatPlans.values()];
         const fewer=alternatives.filter(plan=>plan&&plan.length<compact.minimum.length);
         fewer.sort((a,b)=>a.length-b.length||compare(a,b));
         if(fewer.length)compact.fewest=fewer[0];
     }
+    heavy=[...Object.values(compact),shorter].some(plan=>Array.isArray(plan)&&hasHeavyUpperBoxes(plan));
     // Return the original indices expected by the viewer and manual editor.
     const displayKinds=new Map(remaining.map(box=>[box.id,box.kind]));
     const plans=[...Object.values(compact),shorter,...Object.values(lower??{})];
@@ -2683,10 +2712,13 @@ function planWithHeavyLow(items,dims,height){
     const alternative=allowSide?build(true):null;
     const plan=preferSideRotation(alternative,upright)?alternative:upright;
     const originals=new Map(normalized.map(box=>[box.kind,box]));
-    if(plan)for(const pallet of plan){
+    if(plan)for(const [index,pallet] of plan.entries()){
+        const before=structuredClone(pallet);
         compactUpperLayers(pallet,height);
         improveWrapFit(pallet,originals,height,true);
-        centerLoad(pallet);
+        const invalid=invalidTrolleyStack(pallet.boxes)||heavyUpperBoxes(pallet).length;
+        if(invalid)plan[index]=before;
+        centerLoad(plan[index]);
     }
     return plan;
 }
@@ -2801,6 +2833,77 @@ function mergePalletPairs(plan,dims,height){
         }
     }
     return candidates;
+}
+// Reassign cartons from a light pallet to existing supports at their individual heights.
+function consolidateOnExistingSupports(plan,height){
+    const sorted=[...plan].sort((a,b)=>a.boxes.length-b.boxes.length);
+    let statesLeft=3000;
+    function absorb(pallets){
+        const donors=pallets.filter(p=>p.boxes.length<=16);
+        for(const donor of donors){
+            const receivers=pallets.filter(p=>p!==donor);
+            const work=receivers.map(p=>({...p,boxes:[...p.boxes]}));
+            const pending=[...donor.boxes];
+            function options(box){
+                return work.flatMap(p=>{
+                    if(p.weight+box.weight>weightLimit)return [];
+                    return p.boxes.flatMap(support=>{
+                        if(box.weight>support.weight)return [];
+                        const z=support.z+support.h;
+                        if(base+z+box.h>height||!canUseLayer(p,box,z))return [];
+                        const upright=support.l>=support.p;
+                        const long=Math.max(box.l,box.p), short=Math.min(box.l,box.p);
+                        const orientations=upright?[[long,short],[short,long]]:[[short,long],[long,short]];
+                        return orientations.slice(0,long===short?1:2).flatMap(([l,d])=>{
+                            if(l>support.l||d>support.p)return [];
+                            const placed={...box,l,p:d,z,x:support.x+(support.l-l)/2,y:support.y+(support.p-d)/2};
+                            if(p.boxes.some(other=>other.z<z+box.h-1e-8&&other.z+other.h>z+1e-8&&overlapArea(placed,other)>1e-8)||
+                                exceedsShortSideColumn(placed,p.boxes)||invalidTrolleyStack([...p.boxes,placed]))return [];
+                            return [{p,placed}];
+                        });
+                    });
+                });
+            }
+            function assign(){
+                if(!pending.length)return true;
+                if(statesLeft--<=0)return false;
+                const distinct=new Map(pending.map(box=>[JSON.stringify([box.kind,boxFormat(box),box.smallFace]),box]));
+                const choices=[...distinct.values()].map(box=>({box,spots:options(box)}))
+                    .filter(({spots})=>spots.length)
+                    .sort((a,b)=>a.spots.length-b.spots.length||b.box.weight-a.box.weight);
+                for(const {box,spots} of choices){
+                    const index=pending.indexOf(box);
+                    pending.splice(index,1);
+                    for(const {p,placed} of spots){
+                        p.boxes.push(placed);
+                        p.weight+=box.weight;
+                        if(assign())return true;
+                        p.weight-=box.weight;
+                        p.boxes.pop();
+                    }
+                    pending.splice(index,0,box);
+                    if(statesLeft<=0)break;
+                }
+                return false;
+            }
+            if(!assign())continue;
+            return work.map((p,i)=>{
+                if(p.boxes.length===receivers[i].boxes.length)return receivers[i];
+                p.height=base+Math.max(...p.boxes.map(box=>box.z+box.h));
+                p.volume=p.boxes.reduce((sum,box)=>sum+box.l*box.p*box.h,0);
+                return p;
+            }).sort((a,b)=>a.boxes.length-b.boxes.length);
+        }
+        return null;
+    }
+    const alternatives=[];
+    let current=sorted;
+    while(current.length>1&&statesLeft>0){
+        current=absorb(current);
+        if(!current)break;
+        alternatives.push(current);
+    }
+    return alternatives;
 }
 // Explore complete shipments while retaining several ways to allocate the remaining cartons.
 function searchShipmentLayouts(items,dims,height,reference,keepHeavyLow,compare,byVolume,report){
@@ -3069,7 +3172,7 @@ function calculateOrder(selected=0){
         !dims.some(([l,d])=>l===p.l&&d===p.p)||p.boxes.some(box=>{
             const item=available.get(box.id);
             return !item||box.weight!==item.weight||[box.l,box.p,box.h].sort((a,b)=>a-b).join(',')!==[item.l,item.p,item.h].sort((a,b)=>a-b).join(',')||
-                new Set(p.boxes.filter(b=>b.id===box.id).map(b=>b.z)).size>item.maxLayers;
+                horizontalLayerLevels(p.boxes,box.id).size>item.maxLayers;
         })));
     const excess=fixed.some(p=>p.boxes.some(box=>{
         const item=available.get(box.id);
@@ -3613,6 +3716,7 @@ function manualPositionError(pallet,original,position){
 }
 function manualLayoutError(pallet){return manualLayoutIssues(pallet)[0]||'';}
 function manualLayoutIssues(pallet, all=false){
+    if(invalidTrolleyStack(pallet.boxes))return [trolleyStackMessage];
     if(invalidShortSideStack(pallet.boxes))return ['Massimo tre scatole consecutive sul lato corto nella stessa colonna.'];
     const issues=new Set();
     const {boxes}=pallet, eps=1e-8;
@@ -3623,7 +3727,7 @@ function manualLayoutIssues(pallet, all=false){
             {issues.add('Sovrapposizione sul piano a '+(base+box.z)+' cm: '+(box.id||'collo '+(index+1))+'.');if(!all)return [...issues];}
     }
     for(const box of boxes){
-        const levels=new Set(boxes.filter(other=>other.kind===box.kind).map(other=>other.z));
+        const levels=horizontalLayerLevels(boxes,box.id);
         if(levels.size>box.maxLayers){issues.add('Superato il numero massimo di piani per '+(box.id||'un articolo')+'.');if(!all)return [...issues];}
         if(box.z===0)continue;
         const area=box.l*box.p;
@@ -3757,6 +3861,7 @@ function commitManual(position){
     const p=manualDraft, error=manualPositionError(p,p.boxes[manualIndex],position);
     if(error){manualNote(error,true);return false;}
     const trial=p.boxes.map((box,i)=>i===manualIndex?{...box,...position}:box);
+    if(invalidTrolleyStack(trial)){manualNote(trolleyStackMessage,true);return false;}
     if(invalidShortSideStack(trial)){manualNote('Massimo tre scatole consecutive sul lato corto nella stessa colonna.',true);return false;}
     Object.assign(p.boxes[manualIndex],position);
     pendingOrientation=null;
@@ -4137,6 +4242,18 @@ function assemblyPlacement(event){
     if(el('assemblyAutoZ').checked){
         const supports=assembly.boxes.filter((_,i)=>!(assemblyPick.region==='deck'&&assemblyPick.index===i));
         const surfaces=[...supports].sort((a,b)=>b.z+b.h-a.z-a.h);
+        const levels=new Set(surfaces.map(box=>box.z+box.h));
+        for(const level of levels){
+            const point=ray(base+level);
+            if(!point)continue;
+            const raised=at(point,level);
+            const surface=surfaces.filter(box=>box.z+box.h===level);
+            const openings=pinwheelOpenings(surface);
+            if(!openings.some(hole=>overlapArea(raised,hole)>1e-8))continue;
+            const covered=surface.reduce((area,box)=>area+overlapArea(raised,box),0);
+            if(deckFits(raised)&&bridgesOpening(raised,covered,openings)&&
+                !supports.some(box=>box.z<level+raised.h&&box.z+box.h>level&&overlapArea(raised,box)>1e-8))return raised;
+        }
         for(const box of surfaces){
             const level=box.z+box.h;
             const point=ray(base+level);
@@ -4176,6 +4293,11 @@ function dropAssembly(box){
     }
     if(region==='deck'){
         const trial=assembly.boxes.filter((_,i)=>!assemblyPick.placed||old!=='deck'||i!==index);
+        if(invalidTrolleyStack([...trial,placed])){
+            assemblyMessage(trolleyStackMessage);
+            paintAssembly();
+            return;
+        }
         if(invalidShortSideStack([...trial,placed])){
             assemblyMessage('Massimo tre scatole consecutive sul lato corto nella stessa colonna.');
             paintAssembly();
@@ -4318,6 +4440,7 @@ el('assemblyAdd').onclick=()=>{
 el('assemblyRestart').onclick=()=>{resetAssembly();el('assemblyFormat').focus();};
 el('assemblyConfirm').onclick=()=>{
     if(el('assemblyReview').hidden||!assembly?.boxes.length)return;
+    if(invalidTrolleyStack(assembly.boxes)){appAlert(trolleyStackMessage);return;}
     if(invalidShortSideStack(assembly.boxes)){appAlert('Massimo tre scatole consecutive sul lato corto nella stessa colonna.');return;}
     const {l,p,height,weight,volume,maxHeight,boxes}=assembly;
     const hadAutomatic=pallets.length>composedPallets.length;
@@ -4546,7 +4669,7 @@ function parseProject(data){
             const used=(counts.get(item.id)||0)+1;
             requireValid(used<=item.qty);
             counts.set(item.id,used);
-            return {...item,kind,x:box.x,y:box.y,z:box.z,l:box.l,p:box.p,h:box.h,smallFace:box.smallFace===true};
+            return {...item,kind,x:box.x,y:box.y,z:box.z,l:box.l,p:box.p,h:box.h,smallFace:box.smallFace===true||(box.smallFace==null&&box.h!==item.h&&box.h===smallestFace(item)?.h)};
         });
     }
     function readPallet(p,counts){
@@ -5089,7 +5212,7 @@ if ('serviceWorker' in navigator && window.isSecureContext) {
 </dialog>
 <script>
 (() => {
-    const PIN_AVVIO = '070375'; // Cambia solo le cifre tra gli apici.
+    const PIN_AVVIO = '674291'; // Cambia solo le cifre tra gli apici.
     const dialog = document.getElementById('startupPin');
     const form = document.getElementById('startupPinForm');
     const input = document.getElementById('startupPinInput');
