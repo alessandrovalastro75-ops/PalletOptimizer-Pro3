@@ -1602,7 +1602,7 @@ function canUseLayer(p,box,z){
     const levels=horizontalLayerLevels(p.boxes,box.id);
     return levels.has(z)||levels.size<box.maxLayers;
 }
-function upperPosition(p,b,height,preferHigher=false,target=null,compact=false){
+function upperPosition(p,b,height,preferHigher=false,target=null,compact=false,allowHigherSideSupport=false){
     const surfaces=new Map();
     const first = !target && p.preferAlignedLevels && boxFormat(b) !== p.compactKind
         ? p.boxes.find(box=>boxFormat(box)===boxFormat(b)) : null;
@@ -1615,7 +1615,7 @@ function upperPosition(p,b,height,preferHigher=false,target=null,compact=false){
         if(!surfaces.has(z)) surfaces.set(z,[]);
         surfaces.get(z).push(box);
     }
-    const lowestSupport = b.smallFace && p.boxes.length
+    const lowestSupport = b.smallFace && !allowHigherSideSupport && p.boxes.length
         ? Math.min(...p.boxes.filter(box=>box.z===0).map(box=>box.h)) : null;
     for(const [z,supports] of [...surfaces].sort(([a],[b])=>preferHigher?b-a:a-b)){
         if(lowestSupport!==null && z!==lowestSupport)continue;
@@ -2315,6 +2315,36 @@ function lowerTopBoxes(pallet){
     }
     pallet.height=base+Math.max(...pallet.boxes.map(box=>box.z+box.h));
 }
+function lowerTopGroup(pallet){
+    const eps=1e-8;
+    const top=pallet.height-base;
+    const donors=pallet.boxes.filter(box=>Math.abs(box.z+box.h-top)<eps);
+    if(!donors.length||donors.some(box=>box.z<=0||box.upperPinwheel))return;
+    if(!donors.some(box=>!box.smallFace&&smallestFace(box)))return;
+    const trial={...pallet,preferAlignedLevels:false,columns:[],
+        boxes:pallet.boxes.filter(box=>!donors.includes(box))};
+    const limit=pallet.height-1e-6;
+    for(const box of donors){
+        const rotation=box.smallFace?null:smallestFace(box);
+        const placements=[box,rotation].filter(Boolean).flatMap(shape=>{
+            const spot=upperPosition(trial,shape,limit,false,null,true,true);
+            return spot?[{...shape,...spot}]:[];
+        });
+        placements.sort((a,b)=>(a.z+a.h)-(b.z+b.h));
+        if(!placements.length)return;
+        trial.boxes.push(placements[0]);
+    }
+    trial.height=base+Math.max(...trial.boxes.map(box=>box.z+box.h));
+    if(trial.height>=pallet.height-eps||
+        !connectedAfterRemoval({z:0,h:trial.height-base},trial.boxes)||
+        invalidShortSideStack(trial.boxes)||invalidTrolleyStack(trial.boxes)||
+        stackedHeavyPairs(trial)>stackedHeavyPairs(pallet)||
+        heavyUpperBoxes(trial).length>heavyUpperBoxes(pallet).length||
+        loadingInversions(trial)>loadingInversions(pallet)+eps)return;
+    pallet.boxes=trial.boxes.map(box=>({...box}));
+    pallet.height=trial.height;
+    centerLoad(pallet);
+}
 function compactUpperLayers(pallet,height){
     const byKind=new Map();
     for(const box of pallet.boxes){
@@ -2760,6 +2790,7 @@ function shipmentChoices(initial,items,dims,height,findPlan,heavy,preserveSepara
     return rankShipmentChoices(candidates,compare,byVolume);
 }
 function rankShipmentChoices(candidates,compare=comparePalletSurface,byVolume=false){
+    for(const pallet of new Set(candidates.flat()))lowerTopGroup(pallet);
     candidates.sort(compare);
     const minimum=candidates[0];
     if(!minimum)return {minimum};
@@ -5212,7 +5243,7 @@ if ('serviceWorker' in navigator && window.isSecureContext) {
 </dialog>
 <script>
 (() => {
-    const PIN_AVVIO = '070375'; // Cambia solo le cifre tra gli apici.
+    const PIN_AVVIO = '674291'; // Cambia solo le cifre tra gli apici.
     const dialog = document.getElementById('startupPin');
     const form = document.getElementById('startupPinForm');
     const input = document.getElementById('startupPinInput');
