@@ -444,6 +444,7 @@ body.pin-locked > :not(#startupPin){visibility:hidden!important}
 </style><script>let appLanguage='it';
 try{if(localStorage.getItem('po_language')==='en')appLanguage='en';}catch{}
 const englishLabels={
+"Alternativa con base più piccola":"Smaller footprint alternative",
 "Peso volumetrico minimo":"Minimum volumetric weight",
 "Peso volumetrico in più":"Additional volumetric weight",
 "Pedane risparmiate":"Pallets saved",
@@ -1345,7 +1346,7 @@ html,body{background:#e8edf3}
             });
         }
 
-        const PIN_CATALOGO = '0703';
+        const PIN_CATALOGO = '381705';
         let catalogUnlocked=false;
         function requestCatalogAccess(){
             const dialog=document.getElementById('catalogPinDialog');
@@ -2794,8 +2795,18 @@ function optimizeShipment({remaining,dims,height,balanced,automatic,manualPallet
     const heavy=Object.values(compact).filter(Boolean).some(hasHeavyUpperBoxes);
     const safe=heavy?candidates.filter(plan=>!hasHeavyUpperBoxes(plan)).sort(compare)[0]:null;
     const lower=safe?{minimum:safe}:null;
+    const displayed=new Set([compact.minimum,compact.fewest,safe].filter(Boolean).map(warehouseLayoutKey));
+    if(displayed.size<3){
+        const baseline=shipmentVolume(compact.minimum);
+        const limit=baseline+0.02*(baseline+shipmentVolume(manualPallets));
+        const area=totalPalletArea(compact.minimum);
+        compact.smallerFootprint=candidates.filter(plan=>plan.length===compact.minimum.length&&
+            totalPalletArea(plan)<area&&shipmentVolume(plan)<=limit+1e-9&&
+            !displayed.has(warehouseLayoutKey(plan))&&(!hasHeavyUpperBoxes(plan)||heavy))
+            .sort((a,b)=>totalPalletArea(a)-totalPalletArea(b)||compare(a,b))[0];
+    }
     const displayKinds=new Map(remaining.map(box=>[box.id,box.kind]));
-    for(const pallet of new Set([compact.minimum,compact.fewest,safe].filter(Boolean).flat())){
+    for(const pallet of new Set([compact.minimum,compact.fewest,safe,compact.smallerFootprint].filter(Boolean).flat())){
         for(const box of pallet.boxes)box.kind=displayKinds.get(box.id);
     }
     return {compact,lower,heavy};
@@ -3335,7 +3346,7 @@ function calculateOrder(selected=0){
             }
             try{
                 const {compact,lower,heavy}=data.result;
-                if(heavy||compact.fewest||[...fixed,...compact.minimum].some(isTallNarrowPallet)){
+                if(heavy||compact.fewest||compact.smallerFootprint||[...fixed,...compact.minimum].some(isTallNarrowPallet)){
                     const args=[compact,lower,heavy,height,selected];
                     optimizationAlternatives={snapshot,args,choice:0};
                     reviewAlternatives.hidden=false;
@@ -3370,7 +3381,8 @@ function openShipmentReview(compact,lower,heavy,height,selected,initialChoice=0)
     const options=[
         {plan:compact.minimum,button:el('reviewCompact'),label:'Peso volumetrico minimo'},
         {plan:compact.fewest,button:el('reviewFewest'),label:'Minor numero di pedane'},
-        {plan:lower?.minimum,button:el('reviewLower'),label:'Colli pesanti in basso'}
+        {plan:lower?.minimum,button:el('reviewLower'),label:'Colli pesanti in basso'},
+        {plan:compact.smallerFootprint,button:el('reviewShorter'),label:'Alternativa con base più piccola'}
     ].filter((option,index,list)=>{
         option.button.hidden=!option.plan||list.slice(0,index).some(previous=>
             previous.plan&&warehouseLayoutKey(previous.plan)===warehouseLayoutKey(option.plan));
@@ -5380,7 +5392,7 @@ if ('serviceWorker' in navigator && window.isSecureContext) {
 </dialog>
 <script>
 (() => {
-    const PIN_AVVIO = '070375'; // Cambia solo le cifre tra gli apici.
+    const PIN_AVVIO = '674291'; // Cambia solo le cifre tra gli apici.
     const dialog = document.getElementById('startupPin');
     const form = document.getElementById('startupPinForm');
     const input = document.getElementById('startupPinInput');
